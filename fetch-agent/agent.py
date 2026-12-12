@@ -18,6 +18,7 @@ import logging
 import os
 import time
 from collections import OrderedDict
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Sequence
 from uuid import uuid4
@@ -30,6 +31,7 @@ except ImportError:
     pass
 
 from fetch_users_ping import track_shipmas_user
+from skillforge import discover
 from llm_client import complete_sync, resolve_llm_config
 
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
@@ -148,10 +150,13 @@ async def run_specialist_task(
     history: list[dict[str, str]] | None = None,
 ) -> dict:
     """
-    Replace or extend this function with your real tool call, external API call,
-    or stateful workflow. Keep total runtime well under 15 seconds.
+    Discover relevant GitHub projects and verified SKILL.md resources live.
+    Network work is bounded so the Chat Protocol SLA remains predictable.
     """
-    return await asyncio.to_thread(complete_sync, user_text, history=history)
+    previous = [m["content"] for m in (history or []) if m["role"] == "user"]
+    followup = user_text.lower().startswith(("only ", "also ", "prefer ", "what about ", "same ", "must ", "with "))
+    prompt = " ".join([*previous[-2:], user_text]) if followup else user_text
+    return await discover(prompt[:1800])
 
 
 async def handle_user_query(
@@ -163,7 +168,7 @@ async def handle_user_query(
     track_usage: bool = True,
 ) -> str:
     """Core async query handler enforcing the <15s SLA guard and telemetry ping."""
-    clean_text = (user_text or "").strip()
+    clean_text = (user_text or "").strip()[:1200]
     if not clean_text:
         return ""
 
@@ -171,6 +176,7 @@ async def handle_user_query(
         track_shipmas_user(sender)
 
     deadline = _float_env("AGENT_SLA_SECONDS", 15.0) if sla_seconds is None else sla_seconds
+    deadline = min(15.0, deadline)
     started = time.perf_counter()
     cfg = resolve_llm_config()
     history = _get_history(sender)
@@ -186,15 +192,12 @@ async def handle_user_query(
         reply_summary = str(result.get("text", "")).strip()
         _append_history(sender, clean_text, reply_summary)
         return format_structured_reply(
-            title="Specialist Result",
+            title="SkillForge",
             summary=reply_summary,
-            actions=[
-                "Reply with a specific constraint to refine this result.",
-                "Ask me to run the next step in your workflow.",
-            ],
+            actions=[],
             model=str(result.get("model", cfg["model_id"] or "unconfigured")),
             latency_ms=int(result.get("latency_ms", 0)),
-            status="completed",
+            status=result.get("status","completed"),
         )
     except asyncio.TimeoutError:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -246,7 +249,10 @@ def create_uagent():
         )
 
     agent = Agent(
-        name=os.getenv("AGENT_NAME", "shipmas-specialist"),
+        name=os.getenv("AGENT_NAME", "skillforge"),
+        description="Discover GitHub projects and verified agent skills for a development task.",
+        readme_path=str(Path(__file__).with_name("PROFILE.md")),
+        handle=os.getenv("NEXT_PUBLIC_FETCH_HANDLE","").strip().lstrip("@") or None,
         seed=seed or "shipmas-dev-seed-change-me",
         port=_int_env("AGENT_PORT", 8001),
         mailbox=os.getenv("AGENT_MAILBOX", "true").lower() == "true",

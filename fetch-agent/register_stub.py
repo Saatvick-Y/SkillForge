@@ -17,7 +17,6 @@ except ImportError:
     pass
 
 from agent import is_placeholder_seed
-from llm_client import resolve_llm_config
 
 
 def get_agent_address() -> str:
@@ -40,7 +39,6 @@ def main() -> None:
     address = get_agent_address()
     project_id = os.getenv("MS_PROJECT_ID", "").strip()
     ingest_key = os.getenv("MS_INGEST_KEY", "").strip()
-    llm_cfg = resolve_llm_config()
     has_live_address = address.startswith("agent1")
     profile_url = (
         f"https://agentverse.ai/agents/details/{address}/profile"
@@ -55,10 +53,7 @@ def main() -> None:
     if handle and handle != "your-agent-handle":
         print(f"ASI:One handle:     @{handle} (claim on Agentverse first)")
         print(f"Direct ASI:One URL: https://asi1.ai/ai/{quote(handle, safe='')}")
-    print(
-        f"LLM provider/model: {llm_cfg['provider']} | "
-        f"{llm_cfg['model_id'] or 'MISSING (set NEBIUS_API_KEY + NEBIUS_MODEL_ID, or OPENAI_API_KEY)'}"
-    )
+    print("Discovery:          GitHub metadata and verified skill files (no LLM key required)")
     print(
         f"Shipmas telemetry:  {'READY' if (project_id and ingest_key) else 'MISSING MS_PROJECT_ID / MS_INGEST_KEY'}"
     )

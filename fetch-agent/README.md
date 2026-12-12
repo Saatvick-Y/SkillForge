@@ -1,50 +1,31 @@
-# Fetch.ai Agentverse Starter (`fetch-agent/`)
+# Running SkillForge
 
-Minimal Python uAgents / Agentverse starter for the **Get your agent hired** challenge.
+Use Python 3.11. From this directory, create a virtual environment and install `requirements.txt`. Copy `.env.example` to `.env` for a new instance. For the registered SkillForge instance, reuse its existing private environment and stable seed.
 
-The starter acknowledges Chat Protocol messages immediately, enforces a 15-second reply deadline with a clean fallback, keeps bounded per-sender multi-turn memory for ASI:One follow-ups, and supports **Nebius Token Factory** (primary) or **OpenAI** (`OPENAI_API_KEY`) out of the box.
-The Chat Protocol handler sends a non-blocking server-side telemetry ping with a project-keyed `hashed_person_id` only on real user text turns (never on empty session control frames and never sending raw agent addresses).
-
-## Registration checklist
-
-- [ ] Copy `.env.example` to `.env`, generate a unique `AGENT_SEED` (`python3 -c "import secrets; print(secrets.token_hex(24))"`), and set either `NEBIUS_API_KEY` + `NEBIUS_MODEL_ID` or `OPENAI_API_KEY`.
-- [ ] Run `python3 register_stub.py` to print your `agent1q...` address and canonical Agentverse profile URL.
-- [ ] Start `python3 agent.py`, open the **Agent Inspector** URL printed in your terminal, and click **Connect -> Mailbox** with [Chat Protocol enabled](https://docs.agentverse.ai/documentation/getting-started/enable-chat-protocol).
-- [ ] Add a clear **Agentverse Profile README / description** so ASI:One discovers and indexes your agent early.
-- [ ] Test a live query in the Inspector or [ASI:One](https://asi1.ai) (use your direct `agent1q...` address first if your `@handle` is still indexing) and confirm a `<15s` reply.
-- [ ] Paste your public Agentverse profile URL (`https://agentverse.ai/agents/details/<address>/profile`) in `app.merryshipmas.com/ms/build`, then click **Connect your app** to copy `MS_PROJECT_ID` and `MS_INGEST_KEY` into `.env`.
-
-> **Keep your agent online for peer tests and judging:** A local `AGENT_MAILBOX=true` process stops replying when your laptop sleeps. Deploy this folder to Railway, Render, Fly.io, or Agentverse Hosted once your local test passes.
-
-## Quickstart
-
-```bash
-cp .env.example .env
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-# 1. Generate a unique AGENT_SEED and add it to .env
-python3 -c "import secrets; print(secrets.token_hex(24))"
-
-# 2. Print your address, profile URL, and readiness card
-python3 register_stub.py
-
-# 3. Test the reply locally without starting uAgents or recording telemetry
-python3 agent.py --local-test "Plan a 2-hour sprint to ship a working demo"
-
-# 4. Run the Agentverse uAgent
-python3 agent.py
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -X utf8 agent.py --local-test "Find Python PDF extraction repos and skills for offline use"
+.\.venv\Scripts\python -m unittest -q
+.\.venv\Scripts\python -X utf8 chat_probe.py
 ```
 
-## Verify with automated smoke test
+The local test runs the same query handler used for chat and skips usage reporting. The probe needs network access to GitHub. It measures the real chat handler with a local transport and disables telemetry. The automated smoke tests use fixtures and a loopback HTTP server.
 
-```bash
-python3 -m py_compile agent.py fetch_users_ping.py llm_client.py register_stub.py test_smoke.py
-python3 test_smoke.py
-```
+## Identity and mailbox
 
-## Ship v2 with Builder MCP and Day-7 Graduation
+For a fresh identity, generate a secret with Python's `secrets.token_hex(24)` and save it as `AGENT_SEED` in your private environment. Run `python register_stub.py` to print the address. Use `python agent.py` to run the worker. Open its Inspector link on the worker's computer, sign in, connect a mailbox and use the supplied profile description. Set `NEXT_PUBLIC_FETCH_HANDLE` to the handle confirmed in Agentverse. Open its direct ASI:One link and test the sample prompt. Keep the worker running for judging.
 
-Once your agent is live, copy [`../ai-system/`](../ai-system/) (`AGENTS.md`, `PLAN.md`, `SHIP-LOG.md`, `NEXT-30-DAYS.md`, `.agents/skills/`) into your project root and connect the Merry Shipmas Builder MCP from `/ms/build` so your coding agent logs versions and generates your Day-7 `NEXT-30-DAYS.md` plan.
+## Data sources and configuration
 
-Need help? Ask in `#help-fetch` at [merryshipmas.com/chat](https://merryshipmas.com/chat).
+- GitHub's public REST API supplies repository metadata, recursive trees and blobs. Queries contain extracted search terms. The optional read-only `GITHUB_TOKEN` increases the GitHub API quota. Scope it to public repositories.
+- Skill discovery checks three public collections and searches for more by task. An optional `VERCEL_OIDC_TOKEN` enables skills.sh as the additional catalog. Every recommendation requires an exact SKILL.md blob with a valid name and description. Coverage depends on candidate names and GitHub quotas.
+- Six concurrent requests per query, bounded candidate counts, a 3.5-second request timeout, an 11.5-second discovery budget and a 15-second handler guard bound the workload. A 64-entry, 120-second process cache reduces repeat requests.
+- Relevance, language, license, freshness and explicit compatibility evidence determine rank. Ties use name and URL. License restrictions use reported SPDX values or the skill's own declaration. Check associated license files when terms are unspecified. Last push is a repository-level signal. Hardware and offline suitability may need a separate trial.
+- The deterministic discovery path does not require inference credentials. The starter's optional inference adapter caps its HTTP timeout at 12 seconds.
+- Put `MS_PROJECT_ID=esslope` and the project ingest key in the private environment for this entry. Only genuine nonempty incoming chat turns trigger HMAC telemetry. Local probes are excluded. The dashboard confirms live ingestion after a real conversation.
+
+## Background deployment
+
+Build from the repository root with `docker build -t skillforge .`. Use a single always-on worker with `docker run -d --restart unless-stopped --env-file <private-env-file> skillforge`. Pass the same seed and confirmed mailbox configuration via the host's secret settings. Stop the old worker before starting another on the same identity. The mailbox worker needs outbound HTTPS and can run without a published HTTP port. Use the original local Inspector for initial account connection.
+

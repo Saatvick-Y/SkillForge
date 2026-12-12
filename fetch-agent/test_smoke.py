@@ -88,6 +88,12 @@ class FetchAgentSmokeTests(unittest.TestCase):
         agent.reset_history()
         self.mock = _MockServer()
         self._orig_env = dict(os.environ)
+        # Exercise the optional starter inference adapter against loopback.
+        async def mock_network_task(text, *, history=None):
+            return await asyncio.to_thread(agent.complete_sync, text, history=history)
+        adapter = patch.object(agent, "run_specialist_task", mock_network_task)
+        adapter.start()
+        self.addCleanup(adapter.stop)
         os.environ["NEBIUS_API_KEY"] = "test-nebius-key"
         os.environ["NEBIUS_BASE_URL"] = f"{self.mock.base_url}/v1"
         os.environ["NEBIUS_MODEL_ID"] = "meta-llama/Meta-Llama-3.1-8B-Instruct"
@@ -111,7 +117,7 @@ class FetchAgentSmokeTests(unittest.TestCase):
                 sla_seconds=5.0,
             )
         )
-        self.assertIn("### Specialist Result", reply)
+        self.assertIn("### SkillForge", reply)
         self.assertIn("Found 2 direct flights", reply)
         self.assertIn("meta-llama/Meta-Llama-3.1-8B-Instruct", reply)
         self.assertIn("status: completed", reply)

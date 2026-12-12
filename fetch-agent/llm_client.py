@@ -100,6 +100,7 @@ def complete_sync(
     started = time.perf_counter()
     cfg = resolve_llm_config()
     timeout = timeout_seconds if timeout_seconds is not None else _float_env("LLM_TIMEOUT_SECONDS", 12.0)
+    timeout = min(12.0, timeout)
     clean_prompt = (user_text or "").strip()
 
     if not cfg["api_key"] or not cfg["model_id"]:
