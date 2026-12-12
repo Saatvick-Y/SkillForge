@@ -23,6 +23,7 @@ The event portal's account-specific submission screen was unavailable for indepe
 - Eleven automated tests passed, covering controlled HTTP behavior, HMAC format, error and timeout handling, follow-up context, license filtering, skill file validation and caching. An additional actual protocol handler probe used local message delivery and live GitHub. It verified an acknowledgement for a control frame without a usage ping.
 - The standalone live PDF query returned three repositories and two verified skills in 2.359 seconds. The local handler probe recorded 0.2 ms to acknowledge and 2.205 s to send its cold reply. The cached run measured 0.9 ms and 0.043 s respectively. These are individual measurements. Public ASI:One round-trip latency is pending.
 - Ingestion configuration is present locally. The HMAC test uses a synthetic key and intercepts HTTP. The event dashboard must show a successful ping from a genuine text turn to confirm production telemetry.
+- A second, independent run from the committed project passed all 11 tests and measured 1.935 s cold and 0.051 s cached. The signed mailbox probe returned HTTP 404 before account connection. The committed worker was started locally and logged successful manifest publication and API registration.
 - The local machine hosts the worker. An always-on deployment and restart policy have not been verified. No usage, review, peer-driven change or submission is claimed here.
 
 ## Peer testing and feedback

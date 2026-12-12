@@ -27,5 +27,7 @@ For a fresh identity, generate a secret with Python's `secrets.token_hex(24)` an
 
 ## Background deployment
 
+To check the live mailbox, run `python check_mailbox.py` with the same private environment. It verifies that the registered address matches the seed and prints the signed mailbox HTTP status. A 200 confirms access. A 404 means the account connection is still pending.
+
 Build from the repository root with `docker build -t skillforge .`. Use a single always-on worker with `docker run -d --restart unless-stopped --env-file <private-env-file> skillforge`. Pass the same seed and confirmed mailbox configuration via the host's secret settings. Stop the old worker before starting another on the same identity. The mailbox worker needs outbound HTTPS and can run without a published HTTP port. Use the original local Inspector for initial account connection.
 
