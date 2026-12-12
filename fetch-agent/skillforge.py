@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import math
 import os
 import re
 import time
@@ -25,32 +26,80 @@ use using want we which will with work would app application agent agents only p
 license licensed permissive offline local laptop desktop gb ram open source lightweight running run
 powered ai ai-powered based no without require requires free under budget and processing process
 answer questions software assistant something makes help get recommend compatible should machine
-please limit have has macos windows linux best better suitable table tables""".split())
+please limit have has macos windows linux best better suitable table tables
+resource resources using licensed create make write implement add new simple basic""".split())
 CACHE = OrderedDict()
 ALIASES = {"pdfs":"pdf", "extracting":"extraction", "extract":"extraction", "testing":"test",
            "spreadsheets":"spreadsheet", "slides":"presentation"}
 RELATED = {"pdf":{"pypdf","pdfplumber","pymupdf"}, "spreadsheet":{"xlsx","excel"},
            "presentation":{"pptx","slides"}, "browser":{"playwright","puppeteer"},
            "test":{"testing","playwright"}, "ocr":{"tesseract"}}
+# Looser domain words. Used only to find and rank skills, and reported as "related".
+SKILL_HINTS = {"pygame":{"game","games"}, "platformer":{"game","games"}, "game":{"games"},
+               "website":{"web","frontend"}, "portfolio":{"web","frontend"}, "react":{"frontend"}}
+FRAMEWORKS = ("pygame","phaser","godot","unity","react","nextjs","vue","svelte","angular",
+              "django","flask","fastapi","express","tailwind","electron","flutter")
+# Qualities rank results but should not be the words GitHub is searched for.
+QUALIFIERS = {"responsive","accessible","accessibility","modern","portable"}
+# Mobile-only libraries whose names collide with web vocabulary ("navigation").
+MOBILE_ONLY = re.compile(r"\breact[ -](?:native|navigation)\b|\bexpo\b", re.I)
+WEB_TERMS = {"website","web","portfolio"}
+MOBILE_TERMS = {"mobile","native","android","ios","expo"}
+LICENSE_IDS = {x.lower(): x for x in (*PERMISSIVE, "GPL-2.0", "GPL-3.0", "LGPL-3.0",
+                                      "AGPL-3.0", "MPL-2.0", "CC0-1.0", "Unlicense")}
 
 
 def words(text):
     return [ALIASES.get(w, w) for w in re.findall(r"[a-z][a-z0-9+#-]*", text.lower())]
 
 
-def requirements(prompt):
-    tokens = words(prompt)
+def requirements(prompt, constraints=None):
+    tokens = [w.removesuffix("-licensed") for w in words(prompt)]
     languages = [x for x in LANGUAGES if x in tokens]
     licenses = [x for x in sorted(PERMISSIVE) if re.search(r"\b"+re.escape(x)+r"\b", prompt, re.I)]
     omit = STOP | set(LANGUAGES) | set(words(" ".join(licenses)))
     terms = list(dict.fromkeys(w for w in tokens if w not in omit and len(w) > 1))
-    terms = sorted(terms, key=lambda word: word not in RELATED)[:8]
-    return {"terms":terms, "languages":languages, "licenses":licenses,
-            "strict_license":bool(re.search(r"\bonly\b|\bmust\b|\brequir(?:e|ed)\b",prompt,re.I) and licenses),
+    terms = order_terms(terms)
+    strict = re.search(r"\bonly\b|\bmust\b|\brequir(?:e|ed)\b|-licensed\b",prompt,re.I)
+    req = {"terms":terms, "languages":languages, "licenses":licenses,
+            "strict_license":bool(strict and licenses),
             "permissive":"permissive" in tokens,
             "offline":bool({"offline","local"} & set(tokens)),
             "ram":next(iter(re.findall(r"\b\d+\s*GB(?:\s*RAM)?\b",prompt,re.I)), ""),
             "platforms":[p for p in ("windows","linux","macos","codex","claude code") if p in prompt.lower()]}
+    return apply_constraints(req, constraints) if constraints else req
+
+
+def order_terms(terms):
+    def priority(word):
+        if word in FRAMEWORKS:
+            return 0
+        if word in RELATED:
+            return 1
+        return 3 if word in QUALIFIERS else 2
+    return sorted(terms, key=priority)[:8]
+
+
+def apply_constraints(req, constraints):
+    """Explicit constraints replace whatever keyword detection found for the same field."""
+    if "languages" in constraints:
+        req["languages"] = [x.lower() for x in constraints["languages"]]
+        req["terms"] = [t for t in req["terms"] if t not in req["languages"]]
+    if constraints.get("frameworks"):
+        extra = [w for f in constraints["frameworks"] for w in words(f) if len(w) > 1]
+        req["terms"] = order_terms(list(dict.fromkeys([*extra, *req["terms"]])))
+    if "licenses" in constraints:
+        req["licenses"] = [LICENSE_IDS.get(x.lower(), x) for x in constraints["licenses"]]
+        req["strict_license"] = bool(req["licenses"])
+        omit = set(words(" ".join(req["licenses"])))
+        req["terms"] = [t for t in req["terms"] if t not in omit]
+    if "platforms" in constraints:
+        req["platforms"] = [x.lower() for x in constraints["platforms"]]
+    if "offline" in constraints:
+        req["offline"] = bool(constraints["offline"])
+    if "hardware" in constraints:
+        req["ram"] = constraints["hardware"] or ""
+    return req
 
 
 def matches(text, terms):
@@ -58,15 +107,27 @@ def matches(text, terms):
     return [t for t in terms if ({t} | RELATED.get(t,set())) & tokens]
 
 
+def related_matches(text, terms):
+    tokens = set(words(text))
+    return [t for t in terms if SKILL_HINTS.get(t,set()) & tokens]
+
+
 def rank(item, req):
     hits = matches(item["search"],req["terms"])
-    if not hits:
+    related = [t for t in related_matches(item["search"],req["terms"]) if t not in hits] if "source" in item else []
+    if not hits and not related:
+        return None
+    terms = set(req["terms"])
+    if WEB_TERMS & terms and not MOBILE_TERMS & terms and MOBILE_ONLY.search(item["search"]):
         return None
     lic = item["license"]
     if req["strict_license"] and lic not in req["licenses"]:
         return None
-    score = 12 * len(hits)
-    reasons = [", ".join(hits)]
+    score = 12 * len(hits) + (4 if related else 0)
+    reasons = [", ".join(hits)] if hits else []
+    if related:
+        reasons.append("related to "+", ".join(related))
+    score += min(10, int(3 * math.log10(1 + max(0, item.get("stars") or 0))))
     if item["language"].lower() in req["languages"]:
         score += 10
         reasons.append(item["language"])
@@ -136,13 +197,14 @@ def repo_item(row):
     return {"name":row["full_name"],"url":row["html_url"],"language":row.get("language") or "",
             "license":(row.get("license") or {}).get("spdx_id") or "unknown",
             "pushed":row.get("pushed_at") or "", "description":row.get("description") or "",
+            "stars":row.get("stargazers_count") or 0,
             "search":" ".join([row["full_name"].replace("/"," "),row.get("description") or "",
                                *row.get("topics",[])]).replace("-"," ")}
 
 
-async def discover(prompt):
+async def discover(prompt, constraints=None):
     start = time.monotonic()
-    req = requirements(prompt)
+    req = requirements(prompt, constraints)
     repos, skills = {}, {}
     model = "SkillForge rules"
     if not req["terms"]:
@@ -153,7 +215,10 @@ async def discover(prompt):
         topic = req["terms"][0]
         query = " ".join(req["terms"][:2])
         lang = req["languages"]
+        only = req["licenses"][0].lower() if req["strict_license"] and len(req["licenses"]) == 1 else ""
         async def projects(q):
+            if only:
+                q += " license:" + only
             data = await src.get(GH+"/search/repositories",{"q":q+" archived:false","per_page":15})
             for row in data.get("items",[]):
                 if not row.get("private") and not row.get("archived"):
@@ -170,14 +235,20 @@ async def discover(prompt):
             branch = quote(info["default_branch"],safe="")
             tree = await src.get(f"{GH}/repos/{name}/git/trees/{branch}",{"recursive":"1"})
             candidates = []
+            licensed_folders = {r.get("path","").rsplit("/",1)[0] for r in tree.get("tree",[])
+                                if "/" in r.get("path","") and r["path"].rsplit("/",1)[1].upper().startswith("LICENSE")}
             for row in tree.get("tree",[]):
                 path = row.get("path","")
                 if row.get("type") != "blob" or path.split("/")[-1] != "SKILL.md" or row.get("size",0)>120000:
                     continue
                 folder = path.split("/")[-2] if "/" in path else name.split("/")[-1]
-                hits = matches(folder.replace("-"," "),req["terms"])
-                if hits or (wanted and folder == wanted):
-                    candidates.append((-len(hits),path,row["sha"]))
+                label = folder.replace("-"," ")
+                if WEB_TERMS & set(req["terms"]) and not MOBILE_TERMS & set(req["terms"]) and MOBILE_ONLY.search(label):
+                    continue  # Do not spend a fetch slot on a mobile skill for a website.
+                hits = matches(label,req["terms"])
+                related = related_matches(label,req["terms"])
+                if hits or related or (wanted and folder == wanted):
+                    candidates.append((-2*len(hits)-len(related),path,row["sha"]))
             for _,path,sha in sorted(candidates)[:2]:
                 blob = await src.get(f"{GH}/repos/{name}/git/blobs/{sha}")
                 try:
@@ -189,9 +260,17 @@ async def discover(prompt):
                 if not isinstance(meta,dict) or not all(isinstance(meta.get(k),str) and meta[k].strip() for k in ("name","description")):
                     continue
                 item = repo_item(info)
+                declared = meta.get("license")
+                own_file = path.rsplit("/",1)[0] in licensed_folders if "/" in path else False
+                if declared:
+                    lic, basis = str(declared)[:80], "declared by the skill"
+                elif item["license"] not in ("unknown","NOASSERTION") and not own_file:
+                    lic, basis = item["license"], "repository license"
+                else:
+                    lic, basis = "see repository/file terms", "unverified"
                 item.update(name=meta["name"],source=name,path=path,
                             url=f"https://github.com/{name}/blob/{branch}/{quote(path,safe='/')}",
-                            description=meta["description"],license=str(meta.get("license") or "see repository/file terms")[:80],
+                            description=meta["description"],license=lic,license_basis=basis,
                             language="",search=" ".join([meta["name"].replace("-"," "),meta["description"],
                                                          str(meta.get("compatibility",""))]))
                 item = rank(item,req)

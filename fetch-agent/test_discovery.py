@@ -62,6 +62,17 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(req.data),dict(project_id="esslope",channel="fetch",hashed_person_id="u_"+expect[:24]))
         self.assertNotIn(b"local-test-only",req.data)
 
+    async def test_many_followups_keep_the_original_task(self):
+        seen = []
+        async def fake(prompt, constraints=None):
+            seen.append(prompt)
+            return {"text": "ok", "status": "completed"}
+        agent.reset_history()
+        with patch.object(agent,"discover",fake):
+            for text in ("PDF table extraction","Only MIT","prefer Python","must work offline","also Linux"):
+                await agent.handle_user_query(text,sender="many",track_usage=False)
+        self.assertTrue(seen[-1].startswith("PDF table extraction Only MIT prefer Python"))
+
     async def test_followup_preserves_task(self):
         with patch.object(agent,"discover") as worker:
             await agent.run_specialist_task("Only MIT",history=[{"role":"user","content":"PDF extraction"}])

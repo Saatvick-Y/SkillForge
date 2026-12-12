@@ -95,7 +95,7 @@ def _append_history(sender: str, user_text: str, reply_text: str) -> None:
         return
     now = time.monotonic()
     turns = _get_history(sender)
-    turns.append({"role": "user", "content": user_text[:600]})
+    turns.append({"role": "user", "content": user_text[:1800]})
     turns.append({"role": "assistant", "content": reply_text[:600]})
     turns = turns[-(2 * _MAX_HISTORY_TURNS) :]
     _CONVERSATION_HISTORY[sender] = (now, turns)
@@ -155,8 +155,12 @@ async def run_specialist_task(
     """
     previous = [m["content"] for m in (history or []) if m["role"] == "user"]
     followup = user_text.lower().startswith(("only ", "also ", "prefer ", "what about ", "same ", "must ", "with "))
-    prompt = " ".join([*previous[-2:], user_text]) if followup else user_text
-    return await discover(prompt[:1800])
+    # History holds each turn's combined prompt, so the original task survives any number of follow-ups.
+    prompt = f"{previous[-1]} {user_text}" if followup and previous else user_text
+    result = await discover(prompt[:1800])
+    if isinstance(result, dict):
+        result["prompt"] = prompt[:1800]
+    return result
 
 
 async def handle_user_query(
@@ -190,7 +194,7 @@ async def handle_user_query(
                 timeout=deadline,
             )
         reply_summary = str(result.get("text", "")).strip()
-        _append_history(sender, clean_text, reply_summary)
+        _append_history(sender, str(result.get("prompt", clean_text)), reply_summary)
         return format_structured_reply(
             title="SkillForge",
             summary=reply_summary,

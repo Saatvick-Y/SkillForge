@@ -52,7 +52,7 @@ SkillForge does that search for you in one chat message:
 - It **opens each `SKILL.md`** and only recommends skills whose header has a valid `name` and `description`.
 - It returns **up to 3 repositories and 3 skills**, each with a link, the reason it matched, its license and its last update.
 
-All discovery is **read-only**. SkillForge never installs, clones or runs anything.
+Discovery is **read-only**. In Claude Code, SkillForge can also [install the resources you approve](fetch-agent/MCP.md) and hand them to the agent. It never runs downloaded code. The Fetch.ai chat agent never installs anything.
 
 ---
 
@@ -70,6 +70,7 @@ All discovery is **read-only**. SkillForge never installs, clones or runs anythi
 | ⚡ | **Response cache** | Repeat queries answer from a 120-second in-memory cache |
 | 📊 | **Privacy-safe telemetry** | Usage pings carry only an HMAC-hashed user ID |
 | 🐳 | **Container-ready** | Runs as a non-root Docker worker with no public port |
+| 🔌 | **Claude Code integration** | A local [MCP server](fetch-agent/MCP.md) for discovery, approved installs pinned to a commit, and a build handoff |
 
 ---
 
@@ -167,12 +168,15 @@ sequenceDiagram
 | [`check_mailbox.py`](fetch-agent/check_mailbox.py) | Confirms the seed's address matches the registration and checks mailbox access |
 | [`register_stub.py`](fetch-agent/register_stub.py) | Prints the agent address, profile URL and setup checklist |
 | [`chat_probe.py`](fetch-agent/chat_probe.py) | Times the real chat handler locally, with telemetry turned off |
+| [`mcp_server.py`](fetch-agent/mcp_server.py) | Local stdio MCP server for Claude Code, using the same discovery engine |
+| [`installer.py`](fetch-agent/installer.py) | Preview, approval-gated install and removal of skills and repository references |
+| [`project.py`](fetch-agent/project.py) | Keeps the brief across refinements and writes the handoff |
 
 ---
 
 ## ⚖️ How ranking works
 
-Each candidate must match at least one task term. It then gets a transparent score:
+Each candidate must match at least one task term (skills may also match a related domain word). It then gets a transparent score:
 
 | Signal | Points |
 | --- | --- |
@@ -182,6 +186,8 @@ Each candidate must match at least one task term. It then gets a transparent sco
 | Other permissive license (MIT, Apache-2.0, BSD, ISC) | **+3** |
 | Mentions offline or local-first use when you ask for it | **+6** |
 | Each requested platform mentioned | **+3** |
+| Skill matches only a related domain word (for example `game` for `pygame`) | **+4** |
+| Repository stars, on a log scale | **0 to +10** |
 | Pushed in the last 180 days / 2 years / older | **+6 / +2 / −4** |
 
 With a strict request (*"only"*, *"must"*, *"required"* plus a license), anything with a different license is removed. Ties are broken by name and URL, so the same input always gives the same order.
@@ -223,11 +229,18 @@ SkillForge/
     ├── check_mailbox.py    # Registration and mailbox check
     ├── register_stub.py    # Address and setup checklist
     ├── chat_probe.py       # Local latency probe of the real handler
+    ├── mcp_server.py       # MCP server for Claude Code
+    ├── installer.py        # Preview, install and removal
+    ├── project.py          # Brief and handoff
+    ├── MCP.md              # Claude Code setup and safety rules
     ├── test_discovery.py   # Discovery, cache, telemetry and follow-up tests
     ├── test_smoke.py       # Handler, deadline and telemetry smoke tests
+    ├── test_workflow.py    # Brief, install, removal and handoff tests
+    ├── test_mcp.py         # MCP tool and approval tests
     ├── PROFILE.md          # Agentverse profile text
     ├── README.md           # Operator guide
     ├── requirements.txt
+    ├── requirements-mcp.txt
     └── .env.example
 ```
 
@@ -324,7 +337,7 @@ The tests cover controlled GitHub responses, `SKILL.md` checks, license filterin
 
 ## 🔒 Security and privacy
 
-- **Read-only:** SkillForge only reads public metadata and skill text. It never clones, installs or runs code.
+- **No code execution:** discovery only reads public metadata and skill text. Installs happen only in the local Claude Code workflow, after your approval, and nothing installed is run.
 - **Bounded work:** 6 concurrent requests, 3.5-second request timeout, 2 MB response cap, 11.5-second discovery budget and a 15-second reply deadline.
 - **Safe parsing:** `SKILL.md` headers are parsed with `yaml.safe_load`, and oversized files are skipped.
 - **Private telemetry:** the user ID is hashed with HMAC-SHA256 before it leaves the worker. Message text is never sent or logged.
@@ -335,9 +348,10 @@ The tests cover controlled GitHub responses, `SKILL.md` checks, license filterin
 ## 🗺️ Roadmap
 
 - [ ] Reply to greetings and add a `help` command without running a search
-- [ ] Use repository stars and activity as ranking signals
+- [x] Use repository stars as a ranking signal
+- [x] Install approved skills into a project from Claude Code
 - [ ] Search with more of the request's keywords and better language detection
-- [ ] Keep the original task across longer follow-up conversations
+- [x] Keep the original task across longer follow-up conversations
 - [ ] Escape third-party text in replies
 - [ ] Pin dependency versions for reproducible builds
 - [ ] Persist conversation history across restarts

@@ -1,0 +1,4 @@
+# Local MCP server only. The Fetch worker does not need this.
+mcp>=2.3,<3
+httpx>=0.27,<1
+PyYAML>=6,<7
