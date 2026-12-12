@@ -216,6 +216,8 @@ With a strict request (*"only"*, *"must"*, *"required"* plus a license), anythin
 | Agent framework | **[Fetch.ai uAgents](https://github.com/fetchai/uAgents)** | Agent identity, Almanac registration, mailbox transport |
 | Messaging | **uagents-core Chat Protocol** | ASI:One-compatible `ChatMessage` and `ChatAcknowledgement` |
 | Agent network | **Agentverse · Almanac · ASI:One** | Hosting the mailbox, discovery and the chat interface |
+| MCP server | **[MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)** (`mcp` 2.x), Pydantic | Local tools: search, preview, approved install, removal and handoff |
+| MCP client | **[Claude Code](https://claude.com/claude-code)** | Calls the local server and uses installed project skills ([setup](fetch-agent/MCP.md)) |
 | HTTP client | **[httpx](https://www.python-httpx.org/)** | Async streaming requests with size and time limits |
 | Parsing | **[PyYAML](https://pyyaml.org/)** | Safe parsing of `SKILL.md` headers |
 | Data sources | **GitHub REST API**, **skills.sh** (optional) | Repository metadata, file trees and skill files |
