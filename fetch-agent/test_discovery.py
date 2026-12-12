@@ -17,6 +17,25 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         sf.CACHE.clear()
 
+    async def test_routing_address_is_not_sent_as_a_search_term(self):
+        address = "agent1qg66rm5xmwr9emtpqfflz8z96umm25n266kxle39p6gehm0457z92rvup5h"
+        queries = []
+
+        def route(request):
+            query = request.url.params.get("q")
+            if query:
+                queries.append(query)
+            return httpx.Response(200, json={"items": []})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(route))
+        with patch.object(sf.httpx, "AsyncClient", return_value=client):
+            result = await sf.discover(f"**@{address}** so i want to build an website for ecommerce")
+
+        self.assertIn("website ecommerce archived:false", queries)
+        self.assertTrue(all(address not in query for query in queries))
+        self.assertIn("**Looking for** website, ecommerce", result["text"])
+        self.assertEqual(sf.requirements(address)["terms"], [])
+
     async def test_live_pipeline_with_controlled_metadata(self):
         source = {"name":"pdf","full_name":"demo/pdf","html_url":"https://github.com/demo/pdf",
                   "description":"PDF extraction offline","license":{"spdx_id":"MIT"},"language":"Python",

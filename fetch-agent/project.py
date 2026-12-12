@@ -243,7 +243,8 @@ def markdown(handoff: dict) -> str:
     return "\n".join(out)
 
 
-async def create_handoff(root: Path, repository_ids: list[str], client: httpx.AsyncClient) -> dict:
+async def create_handoff(root: Path, repository_ids: list[str], client: httpx.AsyncClient, *,
+                         skill_client: str | None = None) -> dict:
     brief = load_brief(root)
     if brief is None:
         raise installer.InstallError("There is no brief yet. Run discover_resources first.")
@@ -266,7 +267,8 @@ async def create_handoff(root: Path, repository_ids: list[str], client: httpx.As
         repositories.append({"name": name, "commit": commit, "url": f"https://github.com/{name}/tree/{commit}",
                              "license": spdx, "matched": item.get("matched", []),
                              "local_copy": local[rid]["location"] if rid in local else None})
-    skills = [e for e in resources if e["resource_id"].startswith("skill:")]
+    skills = [e for e in resources if e["resource_id"].startswith("skill:")
+              and installer.allowed_destination("skill", e["location"], skill_client)]
     uncertainties = [MATCHING_NOTE]
     required = brief["constraints"].get("licenses") or []
     for entry in repositories:

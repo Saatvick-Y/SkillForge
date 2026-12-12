@@ -22,14 +22,15 @@ import skillforge as sf
 
 RAW = "https://raw.githubusercontent.com"
 STATE_DIR = ".skillforge"
-ROOTS = {"skill": ".claude/skills", "repository": ".skillforge/references"}
+SKILL_ROOTS = {"claude": ".claude/skills", "codex": ".agents/skills"}
+REFERENCE_ROOT = ".skillforge/references"
 # (max files, max bytes per file, max bytes in total)
 LIMITS = {"skill": (150, 300_000, 1_500_000), "repository": (300, 1_000_000, 8_000_000)}
 NOTICE = "SKILLFORGE_SOURCE.md"
 BINARY = (".exe", ".dll", ".so", ".dylib", ".msi", ".com", ".scr", ".jar", ".class", ".pyc")
 SCRIPTS = (".py", ".sh", ".js", ".mjs", ".cjs", ".ts", ".ps1", ".bat", ".cmd", ".rb", ".pl")
 # Files that would change how a coding agent behaves just by being present.
-AGENT_CONFIG = {".claude", ".git", ".mcp.json"}
+AGENT_CONFIG = {".agents", ".claude", ".claude-plugin", ".codex", ".codex-plugin", ".git", ".mcp.json"}
 # Instruction files a coding agent may load on its own: left out, and listed in the preview.
 MEMORY_FILES = {"claude.md", "claude.local.md", "agents.md"}
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
@@ -253,7 +254,18 @@ def disk_hash(root: Path, relative: str):
     return sha256(target.read_bytes()) if target.exists() else None
 
 
-async def build_plan(root: Path, resource_id: str, client: httpx.AsyncClient, overwrite: bool = False) -> dict:
+def allowed_destination(kind: str, destination: str, skill_client: str | None = None) -> bool:
+    if kind == "skill":
+        roots = (SKILL_ROOTS[skill_client],) if skill_client else SKILL_ROOTS.values()
+    elif kind == "repository":
+        roots = (REFERENCE_ROOT,)
+    else:
+        return False
+    return any(destination.startswith(f"{prefix}/") for prefix in roots)
+
+
+async def build_plan(root: Path, resource_id: str, client: httpx.AsyncClient, overwrite: bool = False, *,
+                     skill_client: str = "claude") -> dict:
     """Read-only apart from saving the plan itself under .skillforge/plans."""
     kind, name, skill_path = parse_resource_id(resource_id)
     github = GitHub(client)
@@ -265,7 +277,8 @@ async def build_plan(root: Path, resource_id: str, client: httpx.AsyncClient, ov
     files, excluded = select_files(kind, name, skill_path, tree)
 
     slug = slug_for(name, skill_path) if kind == "skill" else name.replace("/", "__").lower()
-    destination = f"{ROOTS[kind]}/{slug}"
+    destination_root = SKILL_ROOTS[skill_client] if kind == "skill" else REFERENCE_ROOT
+    destination = f"{destination_root}/{slug}"
     manifest = load_manifest(root)
     for existing_id, entry in manifest["resources"].items():
         if existing_id == resource_id or entry["destination"] == destination:
@@ -300,9 +313,9 @@ async def build_plan(root: Path, resource_id: str, client: httpx.AsyncClient, ov
                     text = content.decode("utf-8-sig", "replace")
                     declared = re.search(r"^license:\s*(.+)$", text[:4000], re.M)
                     licence["declared_by_skill"] = declared[1].strip().strip("\"'")[:80] if declared else None
-        personal = Path.home() / ".claude" / "skills" / slug
+        personal = Path.home() / SKILL_ROOTS[skill_client] / slug
         if personal.exists():
-            warnings.append(f"You have a personal skill named '{slug}'; Claude Code prefers it over a project skill.")
+            warnings.append(f"You have a personal skill named '{slug}'. Check which skill your client loads.")
     if spdx in ("unknown", "NOASSERTION") and not own_license:
         declared = licence.get("declared_by_skill")
         warnings.append(f"The repository has no identifiable licence file; only the skill's own declaration "
@@ -327,7 +340,7 @@ async def build_plan(root: Path, resource_id: str, client: httpx.AsyncClient, ov
 
     plan = {"resource_id": resource_id, "kind": kind, "repository": name, "path": skill_path,
             "commit": commit, "destination": destination, "project": str(root), "license": licence,
-            "files": planned, "excluded": excluded[:50], "warnings": warnings,
+            "files": planned, "excluded": excluded[:50], "excluded_count": len(excluded), "warnings": warnings,
             "existing": existing, "conflicts": conflicts, "overwrite": bool(overwrite),
             "source_url": f"https://github.com/{name}/tree/{commit}" + (f"/{quote(skill_path.rsplit('/', 1)[0])}" if "/" in skill_path else "")}
     plan["plan_id"] = plan_id(plan)
@@ -335,7 +348,7 @@ async def build_plan(root: Path, resource_id: str, client: httpx.AsyncClient, ov
     return plan
 
 
-def load_plan(root: Path, identifier: str) -> dict:
+def load_plan(root: Path, identifier: str, *, skill_client: str | None = None) -> dict:
     if not re.fullmatch(r"[0-9a-f]{20}", identifier or ""):
         raise InstallError("Invalid plan ID.")
     plan = read_json(state_path(root, "plans", identifier + ".json"), None)
@@ -345,10 +358,9 @@ def load_plan(root: Path, identifier: str) -> dict:
         raise InstallError("The saved plan was modified. Run preview_install again.")
     if plan.get("project") != str(root):
         raise InstallError("This plan belongs to a different project.")
-    prefix = ROOTS.get(plan.get("kind"), "\0") + "/"
     destination = plan.get("destination", "")
-    if not destination.startswith(prefix):
-        raise InstallError("Plan destination is outside the allowed folder.")
+    if not allowed_destination(plan.get("kind"), destination, skill_client):
+        raise InstallError("Plan destination is outside the allowed folder for this client. Run preview_install again.")
     for item in plan.get("files", []):
         if not item["path"].startswith(destination + "/"):
             raise InstallError("Plan writes outside its destination.")
@@ -377,8 +389,8 @@ def approve_in_terminal(root: Path, identifier: str) -> None:
     write_atomic(state_path(root, "approvals", identifier), b"approved\n")
 
 
-def terminal_approved(root: Path, identifier: str) -> bool:
-    load_plan(root, identifier)
+def terminal_approved(root: Path, identifier: str, *, skill_client: str | None = None) -> bool:
+    load_plan(root, identifier, skill_client=skill_client)
     return state_path(root, "approvals", identifier).exists()
 
 
@@ -389,11 +401,7 @@ def notice_text(plan: dict) -> bytes:
             "Third-party content. It stays under its authors' licence.\n").encode("utf-8")
 
 
-async def install(root: Path, identifier: str, client: httpx.AsyncClient, *, approved: bool) -> dict:
-    """Fetch and verify everything first, then write; undo all writes if any step fails."""
-    if approved is not True:
-        raise InstallError("Installation was not approved.")
-    plan = load_plan(root, identifier)
+def check_install_destination(root: Path, plan: dict) -> dict:
     manifest = load_manifest(root)
     if any(rid == plan["resource_id"] or e["destination"] == plan["destination"]
            for rid, e in manifest["resources"].items()):
@@ -404,6 +412,16 @@ async def install(root: Path, identifier: str, client: httpx.AsyncClient, *, app
     if plan["conflicts"] and not plan["overwrite"]:
         raise InstallError("Existing files would be overwritten: " + ", ".join(plan["conflicts"])
                            + ". Preview again with overwrite=true to approve that.")
+    return manifest
+
+
+async def install(root: Path, identifier: str, client: httpx.AsyncClient, *, approved: bool,
+                  skill_client: str | None = None) -> dict:
+    """Fetch and verify everything first, then write; undo all writes if any step fails."""
+    if approved is not True:
+        raise InstallError("Installation was not approved.")
+    plan = load_plan(root, identifier, skill_client=skill_client)
+    check_install_destination(root, plan)
 
     github = GitHub(client)
     contents = []
@@ -414,6 +432,8 @@ async def install(root: Path, identifier: str, client: httpx.AsyncClient, *, app
         contents.append((item["path"], data))
     contents.append((f"{plan['destination']}/{NOTICE}", notice_text(plan)))
 
+    # Another request or the user may have changed the destination during the downloads.
+    manifest = check_install_destination(root, plan)
     records, undo, created_dirs = [], [], set()
     backup_root = f"{STATE_DIR}/backups/{identifier}"
     try:
@@ -472,7 +492,7 @@ def remove(root: Path, resource_id: str) -> dict:
     if entry is None:
         raise InstallError(f"Not installed by SkillForge: {resource_id}")
     destination = entry["destination"]
-    if not destination.startswith(ROOTS.get(entry.get("kind"), "\0") + "/"):
+    if not allowed_destination(entry.get("kind"), destination):
         raise InstallError("Manifest destination is outside the allowed folder; nothing was removed.")
     for record in entry["files"]:  # Validate everything before touching anything.
         if not record["path"].startswith(destination + "/"):

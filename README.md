@@ -15,7 +15,8 @@ A Fetch.ai uAgent that searches GitHub live, checks every `SKILL.md` file it rec
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **[Try the ASI:One demo](https://asi1.ai/ai/agent1qg66rm5xmwr9emtpqfflz8z96umm25n266kxle39p6gehm0457z92rvup5h)** ·
-[Set up SkillForge in Claude Code](fetch-agent/MCP.md) ·
+[Set up SkillForge in Codex or Claude Code](fetch-agent/MCP.md) ·
+[Connect ASI:One to your Codex](fetch-agent/MCP.md#chat-with-codex-in-asione) ·
 [Agentverse profile](https://agentverse.ai/agents/details/agent1qg66rm5xmwr9emtpqfflz8z96umm25n266kxle39p6gehm0457z92rvup5h/profile)
 
 [Run it locally](#-getting-started) ·
@@ -57,7 +58,7 @@ SkillForge does that search for you in one chat message:
 - It **opens each `SKILL.md`** and only recommends skills whose header has a valid `name` and `description`.
 - It returns **up to 3 repositories and 3 skills**, each with a link, the reason it matched, its license and its last update.
 
-Discovery is **read-only**. In Claude Code, SkillForge can also [install the resources you approve](fetch-agent/MCP.md) and hand them to the agent. It never runs downloaded code. The Fetch.ai chat agent never installs anything.
+Public discovery is **read-only**. The local SkillForge connector can [install the resources you approve](fetch-agent/MCP.md), including when you opt in to the private ASI:One bridge to your Codex project.
 
 ---
 
@@ -70,12 +71,12 @@ Discovery is **read-only**. In Claude Code, SkillForge can also [install the res
 | 📐 | **Requirement parsing** | Detects languages, SPDX licenses, offline use, RAM limits and platforms |
 | ⚖️ | **Explainable ranking** | Every result shows the terms, language and license it matched |
 | 💬 | **Follow-up refinement** | Messages like *"Only MIT"* refine the previous search |
-| ⏱️ | **15-second reply guarantee** | A hard deadline returns a clear fallback message instead of hanging |
+| ⏱️ | **15-second handler guard** | A handler deadline returns a fallback on timeout; ASI:One delivery time requires a live test |
 | 🧠 | **Short-term memory** | Keeps the last 4 turns per user for 30 minutes |
 | ⚡ | **Response cache** | Repeat queries answer from a 120-second in-memory cache |
 | 📊 | **Privacy-safe telemetry** | Usage pings carry only an HMAC-hashed user ID |
 | 🐳 | **Container-ready** | Runs as a non-root Docker worker with no public port |
-| 🔌 | **Claude Code integration** | A local [MCP server](fetch-agent/MCP.md) for discovery, approved installs pinned to a commit, and a build handoff |
+| 🔌 | **Codex and Claude Code integration** | A local [MCP server](fetch-agent/MCP.md) for discovery, approved installs pinned to a commit, and a build handoff |
 
 ---
 
@@ -182,7 +183,8 @@ sequenceDiagram
 | [`check_mailbox.py`](fetch-agent/check_mailbox.py) | Confirms the seed's address matches the registration and checks mailbox access |
 | [`register_stub.py`](fetch-agent/register_stub.py) | Prints the agent address, profile URL and setup checklist |
 | [`chat_probe.py`](fetch-agent/chat_probe.py) | Times the real chat handler locally, with telemetry turned off |
-| [`mcp_server.py`](fetch-agent/mcp_server.py) | Local stdio MCP server for Claude Code, using the same discovery engine |
+| [`mcp_server.py`](fetch-agent/mcp_server.py) | Local stdio MCP server for Codex and Claude Code, using the same discovery engine |
+| [`codex_bridge.py`](fetch-agent/codex_bridge.py) | Relays one approved ASI:One conversation to a signed-in local Codex project |
 | [`installer.py`](fetch-agent/installer.py) | Preview, approval-gated install and removal of skills and repository references |
 | [`project.py`](fetch-agent/project.py) | Keeps the brief across refinements and writes the handoff |
 
@@ -217,7 +219,7 @@ With a strict request (*"only"*, *"must"*, *"required"* plus a license), anythin
 | Messaging | **uagents-core Chat Protocol** | ASI:One-compatible `ChatMessage` and `ChatAcknowledgement` |
 | Agent network | **Agentverse · Almanac · ASI:One** | Hosting the mailbox, discovery and the chat interface |
 | MCP server | **[MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)** (`mcp` 2.x), Pydantic | Local tools: search, preview, approved install, removal and handoff |
-| MCP client | **[Claude Code](https://claude.com/claude-code)** | Calls the local server and uses installed project skills ([setup](fetch-agent/MCP.md)) |
+| MCP client | **Codex** or **[Claude Code](https://claude.com/claude-code)** | Calls the local server and uses installed project skills ([setup](fetch-agent/MCP.md)) |
 | HTTP client | **[httpx](https://www.python-httpx.org/)** | Async streaming requests with size and time limits |
 | Parsing | **[PyYAML](https://pyyaml.org/)** | Safe parsing of `SKILL.md` headers |
 | Data sources | **GitHub REST API**, **skills.sh** (optional) | Repository metadata, file trees and skill files |
@@ -245,10 +247,10 @@ SkillForge/
     ├── check_mailbox.py    # Registration and mailbox check
     ├── register_stub.py    # Address and setup checklist
     ├── chat_probe.py       # Local latency probe of the real handler
-    ├── mcp_server.py       # MCP server for Claude Code
+    ├── mcp_server.py       # MCP server for Codex and Claude Code
     ├── installer.py        # Preview, install and removal
     ├── project.py          # Brief and handoff
-    ├── MCP.md              # Claude Code setup and safety rules
+    ├── MCP.md              # Coding client setup and safety rules
     ├── test_discovery.py   # Discovery, cache, telemetry and follow-up tests
     ├── test_smoke.py       # Handler, deadline and telemetry smoke tests
     ├── test_workflow.py    # Brief, install, removal and handoff tests
@@ -349,11 +351,13 @@ python -X utf8 chat_probe.py   # live latency probe of the real handler (needs G
 
 The tests cover controlled GitHub responses, `SKILL.md` checks, license filtering, caching, follow-up context, upstream errors, the reply deadline, and telemetry hashing and failure handling.
 
+Signed mailbox access returned HTTP 200 during testing. The owner received a real Codex reply in ASI:One through the private bridge. See [`SUBMISSION.md`](SUBMISSION.md) for observed results and pending checks.
+
 ---
 
 ## 🔒 Security and privacy
 
-- **No code execution:** discovery only reads public metadata and skill text. Installs happen only in the local Claude Code workflow, after your approval, and nothing installed is run.
+- **No code execution by SkillForge:** discovery reads public metadata and skill text. The local connector writes only the files you approve, and SkillForge does not run them.
 - **Bounded work:** 6 concurrent requests, 3.5-second request timeout, 2 MB response cap, 11.5-second discovery budget and a 15-second reply deadline.
 - **Safe parsing:** `SKILL.md` headers are parsed with `yaml.safe_load`, and oversized files are skipped.
 - **Private telemetry:** the user ID is hashed with HMAC-SHA256 before it leaves the worker. Message text is never sent or logged.
@@ -365,7 +369,7 @@ The tests cover controlled GitHub responses, `SKILL.md` checks, license filterin
 
 - [ ] Reply to greetings and add a `help` command without running a search
 - [x] Use repository stars as a ranking signal
-- [x] Install approved skills into a project from Claude Code
+- [x] Install approved skills into a project from Codex or Claude Code
 - [ ] Search with more of the request's keywords and better language detection
 - [x] Keep the original task across longer follow-up conversations
 - [ ] Escape third-party text in replies

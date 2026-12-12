@@ -9,3 +9,4 @@ __pycache__/
 dist/
 .DS_Store
 data/*.json
+fetch-agent/skillforge-run.log

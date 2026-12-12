@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable, Sequence
 from uuid import uuid4
 
+from codex_bridge import AsiCodexBridge, BridgeError, CodexApp
+
 try:
     from dotenv import load_dotenv
 
@@ -233,7 +235,7 @@ async def handle_user_query(
         )
 
 
-def create_uagent():
+def create_uagent(bridge: AsiCodexBridge | None = None):
     """Construct the uAgents Agent + Chat Protocol instance."""
     from uagents import Agent, Context, Protocol
     from uagents_core.contrib.protocols.chat import (
@@ -286,6 +288,23 @@ def create_uagent():
         if not user_text:
             return
 
+        async def send_text(text: str) -> None:
+            await ctx.send(
+                sender,
+                ChatMessage(
+                    timestamp=datetime.now(timezone.utc),
+                    msg_id=uuid4(),
+                    content=[TextContent(type="text", text=text)],
+                ),
+            )
+
+        if bridge:
+            bridged = await bridge.handle(sender, str(getattr(ctx, "session", None) or ""), user_text, send_text,
+                                          message_id=str(msg.msg_id))
+            if bridged is not None:
+                await send_text(bridged)
+                return
+
         # 3. Non-blocking Merry Shipmas usage ping (only for real user text messages)
         track_shipmas_user(sender)
         ctx.logger.info("Handling inbound text (%d chars)", len(user_text))
@@ -297,14 +316,7 @@ def create_uagent():
             track_usage=False,  # Already tracked in step 3
         )
 
-        await ctx.send(
-            sender,
-            ChatMessage(
-                timestamp=datetime.now(timezone.utc),
-                msg_id=uuid4(),
-                content=[TextContent(type="text", text=reply_text)],
-            ),
-        )
+        await send_text(reply_text)
 
     @chat_proto.on_message(ChatAcknowledgement)
     async def on_ack(ctx: Context, sender: str, msg: ChatAcknowledgement):
@@ -322,6 +334,8 @@ def main() -> None:
         default=None,
         help="Run a single query locally and print the structured reply without starting uAgents.",
     )
+    parser.add_argument("--codex-project", type=Path,
+                        help="Opt in to a private ASI:One bridge for this local Codex project.")
     args = parser.parse_args()
 
     if args.local_test is not None:
@@ -329,7 +343,14 @@ def main() -> None:
         print(output)
         return
 
-    agent = create_uagent()
+    bridge = None
+    if args.codex_project is not None:
+        try:
+            bridge = AsiCodexBridge(CodexApp(args.codex_project))
+        except BridgeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Open SkillForge on ASI:One and start your first message with Codex:. Approve it in Windows.")
+    agent = create_uagent(bridge)
     print(f"Starting Fetch.ai agent: {agent.name}")
     print(f"Agentverse address: {agent.address}")
     print(f"Agentverse profile: https://agentverse.ai/agents/details/{agent.address}/profile")

@@ -19,6 +19,7 @@ CATALOG = "https://skills.sh/api/v1/skills/search"
 COLLECTIONS = ("anthropics/skills", "openai/skills", "vercel-labs/agent-skills")
 LANGUAGES = ("python", "typescript", "javascript", "rust", "go", "java", "kotlin", "swift")
 PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
+AGENT_ADDRESS = re.compile(r"agent1[023456789acdefghjklmnpqrstuvwxyz]{59}")
 STOP = set("""a an and are as at be best build building c can code codex claude could development
 developer do for from find github give how i in into is it its me my need of on one or our please
 project projects repo repos repositories same skills skill some task that the their them to tool tools
@@ -27,7 +28,7 @@ license licensed permissive offline local laptop desktop gb ram open source ligh
 powered ai ai-powered based no without require requires free under budget and processing process
 answer questions software assistant something makes help get recommend compatible should machine
 please limit have has macos windows linux best better suitable table tables
-resource resources using licensed create make write implement add new simple basic""".split())
+resource resources using licensed create make write implement add new simple basic so""".split())
 CACHE = OrderedDict()
 ALIASES = {"pdfs":"pdf", "extracting":"extraction", "extract":"extraction", "testing":"test",
            "spreadsheets":"spreadsheet", "slides":"presentation"}
@@ -60,7 +61,10 @@ def requirements(prompt, constraints=None):
     languages = [x for x in LANGUAGES if x in tokens]
     licenses = [x for x in sorted(PERMISSIVE) if re.search(r"\b"+re.escape(x)+r"\b", prompt, re.I)]
     omit = STOP | set(LANGUAGES) | set(words(" ".join(licenses)))
-    terms = list(dict.fromkeys(w for w in tokens if w not in omit and len(w) > 1))
+    # ASI:One may forward the routing address as part of the task text.
+    terms = list(dict.fromkeys(
+        w for w in tokens if w not in omit and len(w) > 1 and not AGENT_ADDRESS.fullmatch(w)
+    ))
     terms = order_terms(terms)
     strict = re.search(r"\bonly\b|\bmust\b|\brequir(?:e|ed)\b|-licensed\b",prompt,re.I)
     req = {"terms":terms, "languages":languages, "licenses":licenses,
