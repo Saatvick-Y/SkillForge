@@ -72,6 +72,8 @@ This protects against the model approving through SkillForge. It is not a sandbo
 - Negative requirements ("no backend") are kept in the brief but do not filter results.
 - A later message only replaces a licence requirement when it is phrased strictly ("only", "must"), or when `license` is passed explicitly.
 - The handoff plan is a template for your project type. The coding agent should refine it after reading the resources.
+- A valid skill file can still be thin or poor. Only obviously unfilled templates are skipped, so read a skill before installing it.
+- Strict licence filters can leave few or no skills, because many skills declare no standard licence.
 - Public GitHub repositories only.
 
 ## Tests

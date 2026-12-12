@@ -62,6 +62,21 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(req.data),dict(project_id="esslope",channel="fetch",hashed_person_id="u_"+expect[:24]))
         self.assertNotIn(b"local-test-only",req.data)
 
+    async def test_unfilled_template_skills_are_not_recommended(self):
+        source = {"name":"pdf","full_name":"demo/pdf","html_url":"u","default_branch":"main","description":"pdf"}
+        doc = "---\nname: pdf\ndescription: PDF extraction\n---\n*(Yours to write. Prompts below.)*\nFill this in.\n"
+        def route(req):
+            if "/git/trees/" in req.url.path:
+                return httpx.Response(200,json={"tree":[{"type":"blob","path":"pdf/SKILL.md","sha":"abc"}]})
+            if "/git/blobs/" in req.url.path:
+                return httpx.Response(200,json={"content":base64.b64encode(doc.encode()).decode()})
+            return httpx.Response(200,json={"items":[source]} if "search" in req.url.path else source)
+        cls = httpx.AsyncClient
+        transport = httpx.MockTransport(route)
+        with patch.object(sf.httpx,"AsyncClient",side_effect=lambda **kw:cls(transport=transport,**kw)):
+            result = await sf.discover("PDF extraction")
+        self.assertEqual(result["skills"],[])
+
     async def test_many_followups_keep_the_original_task(self):
         seen = []
         async def fake(prompt, constraints=None):

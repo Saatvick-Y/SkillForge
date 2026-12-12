@@ -45,6 +45,8 @@ QUALIFIERS = {"responsive","accessible","accessibility","modern","portable"}
 MOBILE_ONLY = re.compile(r"\breact[ -](?:native|navigation)\b|\bexpo\b", re.I)
 WEB_TERMS = {"website","web","portfolio"}
 MOBILE_TERMS = {"mobile","native","android","ios","expo"}
+# A skill nobody has filled in yet is not a recommendation.
+UNFILLED = re.compile(r"\(yours to write\b|^\s*fill this in\b", re.I | re.M)
 LICENSE_IDS = {x.lower(): x for x in (*PERMISSIVE, "GPL-2.0", "GPL-3.0", "LGPL-3.0",
                                       "AGPL-3.0", "MPL-2.0", "CC0-1.0", "Unlicense")}
 
@@ -255,6 +257,8 @@ async def discover(prompt, constraints=None):
                     doc = base64.b64decode(blob.get("content","")).decode("utf-8-sig")
                     header = re.match(r"^---\s*\n(.{1,16000}?)\n---(?:\s|$)",doc,re.S)
                     meta = yaml.safe_load(header[1]) if header else None
+                    if UNFILLED.search(doc):
+                        continue
                 except (ValueError,UnicodeError,yaml.YAMLError):
                     continue
                 if not isinstance(meta,dict) or not all(isinstance(meta.get(k),str) and meta[k].strip() for k in ("name","description")):
