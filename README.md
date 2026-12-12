@@ -2,6 +2,8 @@
 
 # 🛠️ SkillForge
 
+![A PDF extraction request goes into SkillForge and returns a GitHub repository and a verified skill file.](docs/images/skillforge-overview.svg)
+
 **Describe a coding task. Get the best GitHub projects and agent skills to start from, with evidence for each pick.**
 
 A Fetch.ai uAgent that searches GitHub live, checks every `SKILL.md` file it recommends, and ranks the results against your language, license and platform requirements.
@@ -12,7 +14,10 @@ A Fetch.ai uAgent that searches GitHub live, checks every `SKILL.md` file it rec
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[Agentverse profile](https://agentverse.ai/agents/details/agent1qg66rm5xmwr9emtpqfflz8z96umm25n266kxle39p6gehm0457z92rvup5h/profile) ·
+**[Try the ASI:One demo](https://asi1.ai/ai/agent1qg66rm5xmwr9emtpqfflz8z96umm25n266kxle39p6gehm0457z92rvup5h)** ·
+[Set up SkillForge in Claude Code](fetch-agent/MCP.md) ·
+[Agentverse profile](https://agentverse.ai/agents/details/agent1qg66rm5xmwr9emtpqfflz8z96umm25n266kxle39p6gehm0457z92rvup5h/profile)
+
 [Run it locally](#-getting-started) ·
 [Architecture](#-architecture) ·
 [Contributors](#-contributors)
@@ -110,6 +115,8 @@ Follow up with **"Only MIT"** to keep only MIT-licensed results.
 
 ```mermaid
 flowchart LR
+    accTitle: SkillForge system overview
+    accDescr: An ASI:One request reaches the SkillForge worker through the Agentverse mailbox. The worker searches GitHub, checks skill files, ranks the results and replies through the mailbox.
     U(["👤 User<br/>ASI:One chat"]) -->|ChatMessage| AV["Agentverse<br/>mailbox"]
     AV --> W
 
@@ -130,6 +137,13 @@ flowchart LR
     H -.->|HMAC-hashed ping| MS[("Merry Shipmas<br/>telemetry")]
     W -->|register · renew| AL[("Fetch.ai Almanac")]
     H -->|reply| AV --> U
+
+    classDef conversation fill:#ede7ff,stroke:#7456be,color:#25134c
+    classDef source fill:#e4f0ff,stroke:#4979aa,color:#142d49
+    classDef verification fill:#dcf4eb,stroke:#4a897b,color:#143d37
+    class U,AV conversation
+    class GH,SS source
+    class V,R verification
 ```
 
 ### Request lifecycle
