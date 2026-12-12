@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ import agent
 
 
 async def run():
-    with patch("uagents.Agent") as sdk:
+    with patch.dict(os.environ, AGENT_SEED="probe-only-never-register"), patch("uagents.Agent") as sdk:
         agent.create_uagent()
         proto = sdk.return_value.include.call_args.args[0]
         assert sdk.return_value.include.call_args.kwargs["publish_manifest"]
